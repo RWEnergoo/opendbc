@@ -8,6 +8,7 @@ from opendbc.car.tesla.values import CarControllerParams
 from opendbc.car.vehicle_model import VehicleModel
 from opendbc.sunnypilot.car.tesla.coop_steering import CoopSteeringCarController
 from opendbc.sunnypilot.car.tesla.gas_brake_blend import GasBrakeBlend
+from opendbc.sunnypilot.car.tesla.gear_change_settle import GearChangeSettle
 from opendbc.sunnypilot.car.tesla.steer_override_pause import SteerOverridePause
 
 
@@ -27,6 +28,7 @@ class CarController(CarControllerBase, CoopSteeringCarController):
     self.tesla_can = TeslaCAN(CP, self.packer)
     self.steer_override_pause = SteerOverridePause(CP_SP)
     self.gas_brake_blend = GasBrakeBlend(CP_SP)
+    self.gear_change_settle = GearChangeSettle()
 
     # Vehicle model used for lateral limiting
     self.VM = VehicleModel(get_safety_CP())
@@ -43,6 +45,7 @@ class CarController(CarControllerBase, CoopSteeringCarController):
     lat_active = self.steer_override_pause.update(lat_active, CC.latActive, CS.hands_on_level, CS.out.steeringDisengage,
                                                   CS.out.vEgoRaw, actuators.steeringAngleDeg, CS.out.steeringAngleDeg,
                                                   CS.out.steeringTorque, CS.out.steeringRateDeg, CS.out.standstill)
+    lat_active = self.gear_change_settle.update(lat_active, CS.out.gearShifter)
 
     if self.frame % 2 == 0:
       # Angular rate limit based on speed
