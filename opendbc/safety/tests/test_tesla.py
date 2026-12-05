@@ -252,6 +252,21 @@ class TestTeslaSafetyBase(common.CarSafetyTest, common.AngleSteeringSafetyTest, 
       self.safety.set_current_safety_param_sp(prev_sp)
       self.safety.set_safety_hooks(CarParams.SafetyModel.tesla, self.safety.get_current_safety_param())
 
+  def test_steering_override_pause_keys_on_its_own_bit(self):
+    # sunnypilot: the carve-out must test exactly ALT_EXP_MADS_STEER_OVERRIDE_PAUSE_LATERAL.
+    # Our other tests only ever run this line with alternative_experience at 0 or at that one
+    # bit, and both read the same through a wider mask - so a mask of 8193 instead of 8192
+    # survived mutation (#2043). With any other bit set, an override must still exit controls.
+    for alt_exp in (1, ALTERNATIVE_EXPERIENCE.RAISE_LONGITUDINAL_LIMITS_TO_ISO_MAX):
+      self.safety.set_alternative_experience(alt_exp)
+      try:
+        self.safety.set_controls_allowed(True)
+        self.assertTrue(self._rx(self._angle_meas_msg(0, hands_on_level=3)))
+        self.assertFalse(self.safety.get_controls_allowed(), f"alt_exp={alt_exp}")
+        self.assertTrue(self.safety.get_steering_disengage_prev())
+      finally:
+        self.safety.set_alternative_experience(0)
+
   def test_steering_wheel_disengage_with_override_pause(self):
     # sunnypilot: with MADS_STEER_OVERRIDE_PAUSE_LATERAL, a hard steering override does not
     # drop longitudinal controls_allowed (lateral is handled separately by MADS)
