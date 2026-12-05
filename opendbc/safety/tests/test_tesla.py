@@ -260,6 +260,8 @@ class TestTeslaSafetyBase(common.CarSafetyTest, common.AngleSteeringSafetyTest, 
     for alt_exp in (1, ALTERNATIVE_EXPERIENCE.RAISE_LONGITUDINAL_LIMITS_TO_ISO_MAX):
       self.safety.set_alternative_experience(alt_exp)
       try:
+        # release any override left over, so the next one is a rising edge again
+        self.assertTrue(self._rx(self._angle_meas_msg(0, hands_on_level=0)))
         self.safety.set_controls_allowed(True)
         self.assertTrue(self._rx(self._angle_meas_msg(0, hands_on_level=3)))
         self.assertFalse(self.safety.get_controls_allowed(), f"alt_exp={alt_exp}")
