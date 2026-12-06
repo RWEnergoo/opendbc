@@ -269,6 +269,94 @@ class TestTeslaSafetyBase(common.CarSafetyTest, common.AngleSteeringSafetyTest, 
       finally:
         self.safety.set_alternative_experience(0)
 
+  def test_steering_override_pause_survives_the_safety_mode_set(self):
+    # sunnypilot: openpilot sets the alternative experience BEFORE the safety mode, and
+    # set_safety_hooks() wipes the MADS state and rebuilds it through mads_set_system_state(),
+    # which knows nothing about this flag. Dropping it there drops it for the whole drive: the
+    # panda then pauses lateral on an override and never hands it back, while openpilot's own
+    # MADS resumes -> "Controls Mismatch: Lateral". Seen on the car, route 00000004 segment 9.
+    alt_exp = ALTERNATIVE_EXPERIENCE.ENABLE_MADS | ALTERNATIVE_EXPERIENCE.MADS_STEER_OVERRIDE_PAUSE_LATERAL
+    param = self.safety.get_current_safety_param()
+    try:
+      self.safety.set_alternative_experience(alt_exp)
+      self.safety.mads_apply_alternative_experience(alt_exp)
+      self.safety.set_safety_hooks(CarParams.SafetyModel.tesla, param)
+      self.safety.set_tesla_autopark(False)
+      self.assertTrue(self.safety.get_pause_lateral_on_steering_override())
+
+      # engage lateral through MADS
+      self.safety.set_controls_allowed(True)
+      self.assertTrue(self._rx(self._angle_meas_msg(0, hands_on_level=0)))
+      self.assertTrue(self.safety.get_controls_allowed_lateral())
+
+      # a hard override pauses lateral
+      self.assertTrue(self._rx(self._angle_meas_msg(0, hands_on_level=3)))
+      self.assertFalse(self.safety.get_controls_allowed_lateral())
+
+      # and letting go of the wheel hands it straight back
+      self.assertTrue(self._rx(self._angle_meas_msg(0, hands_on_level=0)))
+      self.assertTrue(self.safety.get_controls_allowed_lateral())
+    finally:
+      self.safety.set_alternative_experience(0)
+      self.safety.mads_apply_alternative_experience(0)
+      self.safety.set_safety_hooks(CarParams.SafetyModel.tesla, param)
+      self.safety.set_tesla_autopark(False)
+
+  def _apply_alt_exp(self, alt_exp, param):
+    self.safety.set_alternative_experience(alt_exp)
+    self.safety.mads_apply_alternative_experience(alt_exp)
+    self.safety.set_safety_hooks(CarParams.SafetyModel.tesla, param)
+    self.safety.set_tesla_autopark(False)
+
+  def test_steering_override_release_does_nothing_if_lateral_was_not_on(self):
+    # sunnypilot: releasing the wheel only asks for lateral back when the override is the
+    # reason it went away. If lateral was already off, letting go must not switch it on.
+    alt_exp = ALTERNATIVE_EXPERIENCE.ENABLE_MADS | ALTERNATIVE_EXPERIENCE.MADS_STEER_OVERRIDE_PAUSE_LATERAL
+    param = self.safety.get_current_safety_param()
+    try:
+      self._apply_alt_exp(alt_exp, param)
+      self.assertFalse(self.safety.get_controls_allowed_lateral())
+
+      self.assertTrue(self._rx(self._angle_meas_msg(0, hands_on_level=3)))
+      self.assertFalse(self.safety.get_controls_allowed_lateral())
+
+      self.assertTrue(self._rx(self._angle_meas_msg(0, hands_on_level=0)))
+      self.assertFalse(self.safety.get_controls_allowed_lateral())
+    finally:
+      self._apply_alt_exp(0, param)
+
+  def test_a_brake_during_the_override_keeps_lateral_off_after_the_release(self):
+    # sunnypilot: the release path only asks for lateral back when the override is the ONLY
+    # reason on the books. A second reason arriving while the wheel is still held - here a
+    # brake with disengage-lateral-on-brake - means letting go is no longer enough, and the
+    # driver has to re-engage. This is the same mechanism behind the LAG note in
+    # TESLA_CUSTOM.md, exercised through a path a driver can actually reach.
+    alt_exp = (ALTERNATIVE_EXPERIENCE.ENABLE_MADS |
+               ALTERNATIVE_EXPERIENCE.MADS_DISENGAGE_LATERAL_ON_BRAKE |
+               ALTERNATIVE_EXPERIENCE.MADS_STEER_OVERRIDE_PAUSE_LATERAL)
+    param = self.safety.get_current_safety_param()
+    try:
+      self._apply_alt_exp(alt_exp, param)
+
+      self.safety.set_controls_allowed(True)
+      self.assertTrue(self._rx(self._angle_meas_msg(0, hands_on_level=0)))
+      self.assertTrue(self.safety.get_controls_allowed_lateral())
+
+      # the override takes lateral away, and owns that
+      self.assertTrue(self._rx(self._angle_meas_msg(0, hands_on_level=3)))
+      self.assertFalse(self.safety.get_controls_allowed_lateral())
+
+      # braking while still holding the wheel puts a second reason on the books
+      self.assertTrue(self._rx(self._user_brake_msg(True)))
+      self.assertFalse(self.safety.get_controls_allowed_lateral())
+
+      # so letting go of the wheel no longer hands lateral back on its own
+      self.assertTrue(self._rx(self._angle_meas_msg(0, hands_on_level=0)))
+      self.assertFalse(self.safety.get_controls_allowed_lateral())
+    finally:
+      self.assertTrue(self._rx(self._user_brake_msg(False)))
+      self._apply_alt_exp(0, param)
+
   def test_steering_wheel_disengage_with_override_pause(self):
     # sunnypilot: with MADS_STEER_OVERRIDE_PAUSE_LATERAL, a hard steering override does not
     # drop longitudinal controls_allowed (lateral is handled separately by MADS)

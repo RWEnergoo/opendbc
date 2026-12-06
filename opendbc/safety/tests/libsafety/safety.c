@@ -306,6 +306,10 @@ bool get_pause_lateral_on_brake(void){
   return get_mads_state()->pause_lateral_on_brake;
 }
 
+bool get_pause_lateral_on_steering_override(void){
+  return get_mads_state()->pause_lateral_on_steering_override;
+}
+
 void set_acc_main_on(bool c){
   SAFETY_SET(acc_main_on, c);
 }
@@ -386,6 +390,10 @@ uint32_t get_heartbeat_engaged_mismatches(void){
 
 void set_steering_disengage(bool c){
   SAFETY_SET(steering_disengage, c);
+}
+
+void set_tesla_autopark(bool c){
+  SAFETY_SET(tesla_autopark, c);
 }
 
 int get_gas_interceptor_prev(void){

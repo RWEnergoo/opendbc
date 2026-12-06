@@ -389,6 +389,12 @@ static int set_hooks_copy(uint16_t mode, uint16_t param) {
   const bool mads_enabled = safety.m_mads_state.system_enabled;
   const bool mads_disengage_lateral_on_brake = safety.m_mads_state.disengage_lateral_on_brake;
   const bool mads_pause_lateral_on_brake = safety.m_mads_state.pause_lateral_on_brake;
+  // sunnypilot: mads_set_system_state() does not know about our steering override pause, so it
+  // would be wiped here along with the rest of the state. openpilot sets the alternative
+  // experience before the safety mode, so losing it here loses it for the whole drive: the
+  // panda would then pause lateral on an override and never give it back, while openpilot's
+  // own MADS resumes -> controlsMismatchLateral.
+  const bool mads_pause_lateral_on_steering_override = safety.m_mads_state.pause_lateral_on_steering_override;
 
   // reset state set by safety mode
   safety = (SafetyState){
@@ -399,6 +405,7 @@ static int set_hooks_copy(uint16_t mode, uint16_t param) {
   };
 
   mads_set_system_state(mads_enabled, mads_disengage_lateral_on_brake, mads_pause_lateral_on_brake);
+  safety.m_mads_state.pause_lateral_on_steering_override = mads_pause_lateral_on_steering_override;
 
   safety_setup.enable_gas_interceptor = false;
 
